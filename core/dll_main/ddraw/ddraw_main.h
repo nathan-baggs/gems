@@ -146,7 +146,7 @@ VOID CALLBACK LdrDllNotification(::ULONG NotificationReason, const LDR_DLL_NOTIF
     }
 }
 
-auto try_load_iat_hooks(std::source_location loc = std::source_location::current())
+auto try_load_iat_hooks(std::string_view function_name)
 {
     static auto completed = std::atomic<bool>{false};
     if (completed.exchange(true))
@@ -173,7 +173,7 @@ auto try_load_iat_hooks(std::source_location loc = std::source_location::current
     g_kernel32 = load_system_dll("kernel32.dll");
     g_get_proc_address = reinterpret_cast<void *>(::GetProcAddress(g_kernel32, "GetProcAddress"));
 
-    log("loading iat hooks, called from: {}", loc.function_name());
+    log("loading iat hooks, called from: {}", function_name);
 
     const auto system_ddraw = load_system_dll("ddraw.dll");
     log("loaded system ddraw.dll: {}", static_cast<void *>(system_ddraw));
@@ -213,6 +213,18 @@ auto try_load_iat_hooks(std::source_location loc = std::source_location::current
     iat_patcher("ddraw.dll", g_iat_entries);
     iat_patcher("kernel32.dll", {{"GetProcAddress", reinterpret_cast<void *>(&gems::impl::GetProcAddress)}});
 }
+
+template <std::meta::info orig = std::meta::current_function(), typename... Args>
+auto IATPatched(Args... args)
+{
+    gems::impl::try_load_iat_hooks(std::meta::identifier_of(orig));
+
+    const auto orig_func = gems::impl::g_system_dll_functions.find(std::meta::identifier_of(orig));
+    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
+
+    return reinterpret_cast<typename[:std::meta::type_of(orig):]*>(orig_func->second)(args...);
+}
+
 }
 
 extern "C"
@@ -220,222 +232,112 @@ extern "C"
 
 [[= gems::IATPatch]] void WINAPI AcquireDDThreadLock()
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("AcquireDDThreadLock");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    reinterpret_cast<decltype(&AcquireDDThreadLock)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 [[= gems::IATPatch]] void WINAPI ReleaseDDThreadLock()
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("ReleaseDDThreadLock");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    reinterpret_cast<decltype(&ReleaseDDThreadLock)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DirectDrawEnumerateA(::LPDDENUMCALLBACKA a, ::LPVOID b)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DirectDrawEnumerateA");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DirectDrawEnumerateA)>(orig_func->second)(a, b);
+    return gems::impl::IATPatched(a, b);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DirectDrawEnumerateW(::LPDDENUMCALLBACKW a, ::LPVOID b)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DirectDrawEnumerateW");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DirectDrawEnumerateW)>(orig_func->second)(a, b);
+    return gems::impl::IATPatched(a, b);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DirectDrawEnumerateExA(::LPDDENUMCALLBACKEXA a, ::LPVOID b, ::DWORD c)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DirectDrawEnumerateExA");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DirectDrawEnumerateExA)>(orig_func->second)(a, b, c);
+    return gems::impl::IATPatched(a, b, c);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DirectDrawEnumerateExW(::LPDDENUMCALLBACKEXW a, ::LPVOID b, ::DWORD c)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DirectDrawEnumerateExW");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DirectDrawEnumerateExW)>(orig_func->second)(a, b, c);
+    return gems::impl::IATPatched(a, b, c);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DirectDrawCreateClipper(::DWORD a, ::LPDIRECTDRAWCLIPPER *b, ::IUnknown *c)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DirectDrawCreateClipper");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DirectDrawCreateClipper)>(orig_func->second)(a, b, c);
+    return gems::impl::IATPatched(a, b, c);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DirectDrawCreate(::GUID *a, ::LPDIRECTDRAW *b, ::IUnknown *c)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DirectDrawCreate");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DirectDrawCreate)>(orig_func->second)(a, b, c);
+    return gems::impl::IATPatched(a, b, c);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DirectDrawCreateEx(::GUID *a, ::LPVOID *b, REFIID c, ::IUnknown *d)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DirectDrawCreateEx");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DirectDrawCreateEx)>(orig_func->second)(a, b, c, d);
+    return gems::impl::IATPatched(a, b, c, d);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI D3DParseUnknownCommand(::LPVOID a, ::LPVOID *b)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("D3DParseUnknownCommand");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&D3DParseUnknownCommand)>(orig_func->second)(a, b);
+    return gems::impl::IATPatched(a, b);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI GetSurfaceFromDC(::HDC a, ::LPDIRECTDRAWSURFACE4 *b, ::HDC *c)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("GetSurfaceFromDC");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&GetSurfaceFromDC)>(orig_func->second)(a, b, c);
+    return gems::impl::IATPatched(a, b, c);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DllCanUnloadNow()
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DllCanUnloadNow");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DllCanUnloadNow)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DllGetClassObject(REFCLSID a, REFIID b, void **c)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DllGetClassObject");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DllGetClassObject)>(orig_func->second)(a, b, c);
+    return gems::impl::IATPatched(a, b, c);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI CompleteCreateSysmemSurface()
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("CompleteCreateSysmemSurface");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&CompleteCreateSysmemSurface)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DDGetAttachedSurfaceLcl(::DWORD a, ::DWORD b, ::DWORD c)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DDGetAttachedSurfaceLcl");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DDGetAttachedSurfaceLcl)>(orig_func->second)(a, b, c);
+    return gems::impl::IATPatched(a, b, c);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DDInternalLock(::DWORD a, ::DWORD b)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DDInternalLock");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DDInternalLock)>(orig_func->second)(a, b);
+    return gems::impl::IATPatched(a, b);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DDInternalUnlock(::DWORD a)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DDInternalUnlock");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DDInternalUnlock)>(orig_func->second)(a);
+    return gems::impl::IATPatched(a);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI DSoundHelp(::DWORD a, ::DWORD b, ::DWORD c)
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("DSoundHelp");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&DSoundHelp)>(orig_func->second)(a, b, c);
+    return gems::impl::IATPatched(a, b, c);
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI GetDDSurfaceLocal()
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("GetDDSurfaceLocal");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&GetDDSurfaceLocal)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI GetOLEThunkData()
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("GetOLEThunkData");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&GetOLEThunkData)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI RegisterSpecialCase()
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("RegisterSpecialCase");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&RegisterSpecialCase)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 [[= gems::IATPatch]] ::HRESULT WINAPI SetAppCompatData()
 {
-    gems::impl::try_load_iat_hooks();
-
-    const auto orig_func = gems::impl::g_system_dll_functions.find("SetAppCompatData");
-    gems::ensure(orig_func != std::ranges::cend(gems::impl::g_system_dll_functions), "could not find iat entry");
-
-    return reinterpret_cast<decltype(&SetAppCompatData)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 ::BOOL WINAPI DllMain(::HMODULE module, ::DWORD reason, void *)

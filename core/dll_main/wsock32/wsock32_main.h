@@ -245,7 +245,7 @@ VOID CALLBACK LdrDllNotification(::ULONG NotificationReason, const LDR_DLL_NOTIF
     log("loader notification done");
 }
 
-auto try_load_iat_hooks(std::source_location loc = std::source_location::current())
+auto try_load_iat_hooks(std::string_view function_name = std::source_location::current().function_name())
 {
     static auto completed = std::atomic<bool>{false};
     if (completed.exchange(true))
@@ -269,7 +269,7 @@ auto try_load_iat_hooks(std::source_location loc = std::source_location::current
         g_get_proc_address = reinterpret_cast<void *>(::GetProcAddress(g_kernel32, "GetProcAddress"));
     }
 
-    log("loading iat hooks, called from: {}", loc.function_name());
+    log("loading iat hooks, called from: {}", function_name);
 
     const auto system_wsock32 = load_system_dll("wsock32.dll");
     log("loaded system wsock32.dll: {}", static_cast<void *>(system_wsock32));
@@ -320,314 +320,124 @@ auto try_load_iat_hooks(std::source_location loc = std::source_location::current
     iat_patcher("wsock32.dll", g_iat_entries, g_iat_ordinals);
     iat_patcher("kernel32.dll", {{"GetProcAddress", reinterpret_cast<void *>(&gems::impl::GetProcAddress)}});
 }
+
+template <std::meta::info orig = std::meta::current_function(), typename... Args>
+auto IATPatched(Args... args)
+{
+    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
+
+    {
+        auto lock = std::scoped_lock(gems::impl::g_mutex);
+
+        gems::impl::try_load_iat_hooks(std::meta::identifier_of(orig));
+
+        orig_func = gems::impl::g_iat_entries.find(std::meta::identifier_of(orig));
+        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
+    }
+
+    return reinterpret_cast<typename[:std::meta::type_of(orig):]*>(orig_func->second)(args...);
 }
+
+}
+
 
 extern "C"
 {
 
 [[= gems::IATPatch]] int WINAPI __WSAFDIsSet(::SOCKET s, ::fd_set *set)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("__WSAFDIsSet");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&__WSAFDIsSet)>(orig_func->second)(s, set);
+    return gems::impl::IATPatched(s, set);
 }
 
 [[= gems::IATPatch]] ::SOCKET WINAPI accept(::SOCKET s, ::sockaddr *addr, int *addrlen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("accept");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&accept)>(orig_func->second)(s, addr, addrlen);
+    return gems::impl::IATPatched(s, addr, addrlen);
 }
 
 [[= gems::IATPatch]] int WINAPI bind(::SOCKET s, const ::sockaddr *name, int namelen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("bind");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&bind)>(orig_func->second)(s, name, namelen);
+    return gems::impl::IATPatched(s, name, namelen);
 }
 
 [[= gems::IATPatch]] int WINAPI closesocket(::SOCKET s)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("closesocket");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&closesocket)>(orig_func->second)(s);
+    return gems::impl::IATPatched(s);
 }
 
 [[= gems::IATPatch]] int WINAPI connect(::SOCKET s, const ::sockaddr *name, int namelen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("connect");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&connect)>(orig_func->second)(s, name, namelen);
+    return gems::impl::IATPatched(s, name, namelen);
 }
 
 [[= gems::IATPatch]] int WINAPI ioctlsocket(::SOCKET s, long cmd, ::u_long *argp)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("ioctlsocket");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&ioctlsocket)>(orig_func->second)(s, cmd, argp);
+    return gems::impl::IATPatched(s, cmd, argp);
 }
 
 [[= gems::IATPatch]] int WINAPI getpeername(::SOCKET s, ::sockaddr *name, int *namelen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("getpeername");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&getpeername)>(orig_func->second)(s, name, namelen);
+    return gems::impl::IATPatched(s, name, namelen);
 }
 
 [[= gems::IATPatch]] int WINAPI getsockname(::SOCKET s, ::sockaddr *name, int *namelen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("getsockname");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&getsockname)>(orig_func->second)(s, name, namelen);
+    return gems::impl::IATPatched(s, name, namelen);
 }
 
 [[= gems::IATPatch]] int WINAPI getsockopt(::SOCKET s, int level, int optname, char *optval, int *optlen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("getsockopt");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&getsockopt)>(orig_func->second)(s, level, optname, optval, optlen);
+    return gems::impl::IATPatched(s, level, optname, optval, optlen);
 }
 
 [[= gems::IATPatch]] ::u_long WINAPI htonl(::u_long hostlong)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("htonl");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&htonl)>(orig_func->second)(hostlong);
+    return gems::impl::IATPatched(hostlong);
 }
 
 [[= gems::IATPatch]] ::u_short WINAPI htons(::u_short hostshort)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("htons");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&htons)>(orig_func->second)(hostshort);
+    return gems::impl::IATPatched(hostshort);
 }
 
 [[= gems::IATPatch]] unsigned long WINAPI inet_addr(const char *cp)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("inet_addr");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&inet_addr)>(orig_func->second)(cp);
+    return gems::impl::IATPatched(cp);
 }
 
 [[= gems::IATPatch]] char *WINAPI inet_ntoa(::in_addr in)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("inet_ntoa");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&inet_ntoa)>(orig_func->second)(in);
+    return gems::impl::IATPatched(in);
 }
 
 [[= gems::IATPatch]] int WINAPI listen(::SOCKET s, int backlog)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("listen");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&listen)>(orig_func->second)(s, backlog);
+    return gems::impl::IATPatched(s, backlog);
 }
 
 [[= gems::IATPatch]] ::u_long WINAPI ntohl(::u_long netlong)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("ntohl");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&ntohl)>(orig_func->second)(netlong);
+    return gems::impl::IATPatched(netlong);
 }
 
 [[= gems::IATPatch]] ::u_short WINAPI ntohs(::u_short netshort)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("ntohs");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&ntohs)>(orig_func->second)(netshort);
+    return gems::impl::IATPatched(netshort);
 }
 
 [[= gems::IATPatch]] int WINAPI recv(::SOCKET s, char *buf, int len, int flags)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("recv");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&recv)>(orig_func->second)(s, buf, len, flags);
+    return gems::impl::IATPatched(s, buf, len, flags);
 }
 
 [[= gems::IATPatch]] int WINAPI recvfrom(::SOCKET s, char *buf, int len, int flags, ::sockaddr *from, int *fromlen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("recvfrom");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&recvfrom)>(orig_func->second)(s, buf, len, flags, from, fromlen);
+    return gems::impl::IATPatched(s, buf, len, flags, from, fromlen);
 }
 
 [[= gems::IATPatch]] int WINAPI
 select(int nfds, ::fd_set *readfds, ::fd_set *writefds, ::fd_set *exceptfds, const ::timeval *timeout)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("select");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&select)>(orig_func->second)(nfds, readfds, writefds, exceptfds, timeout);
+    return gems::impl::IATPatched(nfds, readfds, writefds, exceptfds, timeout);
 }
 
 [[= gems::IATPatch]] int WINAPI send(::SOCKET s, const char *buf, int len, int flags)
@@ -649,178 +459,57 @@ select(int nfds, ::fd_set *readfds, ::fd_set *writefds, ::fd_set *exceptfds, con
 
 [[= gems::IATPatch]] int WINAPI sendto(::SOCKET s, const char *buf, int len, int flags, const ::sockaddr *to, int tolen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("sendto");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&sendto)>(orig_func->second)(s, buf, len, flags, to, tolen);
+    return gems::impl::IATPatched(s, buf, len, flags, to, tolen);
 }
 
 [[= gems::IATPatch]] int WINAPI setsockopt(::SOCKET s, int level, int optname, const char *optval, int optlen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("setsockopt");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&setsockopt)>(orig_func->second)(s, level, optname, optval, optlen);
+    return gems::impl::IATPatched(s, level, optname, optval, optlen);
 }
 
 [[= gems::IATPatch]] int WINAPI shutdown(::SOCKET s, int how)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("shutdown");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&shutdown)>(orig_func->second)(s, how);
+    return gems::impl::IATPatched(s, how);
 }
 
 [[= gems::IATPatch]] ::SOCKET WINAPI socket(int af, int type, int protocol)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("socket");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&socket)>(orig_func->second)(af, type, protocol);
+    return gems::impl::IATPatched(af, type, protocol);
 }
 
 [[= gems::IATPatch]] ::hostent *WINAPI gethostbyaddr(const char *addr, int len, int type)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("gethostbyaddr");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&gethostbyaddr)>(orig_func->second)(addr, len, type);
+    return gems::impl::IATPatched(addr, len, type);
 }
 
 [[= gems::IATPatch]] ::hostent *WINAPI gethostbyname(const char *name)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("gethostbyname");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&gethostbyname)>(orig_func->second)(name);
+    return gems::impl::IATPatched(name);
 }
 
 [[= gems::IATPatch]] int WINAPI gethostname(char *name, int namelen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("gethostname");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&gethostname)>(orig_func->second)(name, namelen);
+    return gems::impl::IATPatched(name, namelen);
 }
 
 [[= gems::IATPatch]] ::servent *WINAPI getservbyport(int port, const char *proto)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("getservbyport");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&getservbyport)>(orig_func->second)(port, proto);
+    return gems::impl::IATPatched(port, proto);
 }
 
 [[= gems::IATPatch]] ::servent *WINAPI getservbyname(const char *name, const char *proto)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("getservbyname");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&getservbyname)>(orig_func->second)(name, proto);
+    return gems::impl::IATPatched(name, proto);
 }
 
 [[= gems::IATPatch]] ::protoent *WINAPI getprotobynumber(int number)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("getprotobynumber");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&getprotobynumber)>(orig_func->second)(number);
+    return gems::impl::IATPatched(number);
 }
 
 [[= gems::IATPatch]] ::protoent *WINAPI getprotobyname(const char *name)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("getprotobyname");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&getprotobyname)>(orig_func->second)(name);
+    return gems::impl::IATPatched(name);
 }
 
 [[= gems::IATPatch]] int WINAPI WSAStartup(::WORD wVersionRequested, ::LPWSADATA lpWSAData)
@@ -842,265 +531,88 @@ select(int nfds, ::fd_set *readfds, ::fd_set *writefds, ::fd_set *exceptfds, con
 
 [[= gems::IATPatch]] int WINAPI WSACleanup()
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSACleanup");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSACleanup)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 [[= gems::IATPatch]] void WINAPI WSASetLastError(int iError)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSASetLastError");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    reinterpret_cast<decltype(&WSASetLastError)>(orig_func->second)(iError);
+    gems::impl::IATPatched(iError);
 }
 
 [[= gems::IATPatch]] int WINAPI WSAGetLastError()
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSAGetLastError");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSAGetLastError)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 [[= gems::IATPatch]] ::BOOL WINAPI WSAIsBlocking()
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSAIsBlocking");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSAIsBlocking)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 [[= gems::IATPatch]] int WINAPI WSAUnhookBlockingHook()
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSAUnhookBlockingHook");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSAUnhookBlockingHook)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 [[= gems::IATPatch]] ::FARPROC WINAPI WSASetBlockingHook(::FARPROC lpBlockFunc)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSASetBlockingHook");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSASetBlockingHook)>(orig_func->second)(lpBlockFunc);
+    return gems::impl::IATPatched(lpBlockFunc);
 }
 
 [[= gems::IATPatch]] int WINAPI WSACancelBlockingCall()
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSACancelBlockingCall");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSACancelBlockingCall)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 [[= gems::IATPatch]] ::HANDLE WINAPI
 WSAAsyncGetServByName(::HWND hWnd, ::u_int wMsg, const char *name, const char *proto, char *buf, int buflen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSAAsyncGetServByName");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSAAsyncGetServByName)>(orig_func->second)(hWnd, wMsg, name, proto, buf, buflen);
+    return gems::impl::IATPatched(hWnd, wMsg, name, proto, buf, buflen);
 }
 
 [[= gems::IATPatch]] ::HANDLE WINAPI
 WSAAsyncGetServByPort(::HWND hWnd, ::u_int wMsg, int port, const char *proto, char *buf, int buflen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSAAsyncGetServByPort");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSAAsyncGetServByPort)>(orig_func->second)(hWnd, wMsg, port, proto, buf, buflen);
+    return gems::impl::IATPatched(hWnd, wMsg, port, proto, buf, buflen);
 }
 
 [[= gems::IATPatch]] ::HANDLE WINAPI
 WSAAsyncGetProtoByName(::HWND hWnd, ::u_int wMsg, const char *name, char *buf, int buflen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSAAsyncGetProtoByName");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSAAsyncGetProtoByName)>(orig_func->second)(hWnd, wMsg, name, buf, buflen);
+    return gems::impl::IATPatched(hWnd, wMsg, name, buf, buflen);
 }
 
 [[= gems::IATPatch]] ::HANDLE WINAPI
 WSAAsyncGetProtoByNumber(::HWND hWnd, ::u_int wMsg, int number, char *buf, int buflen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSAAsyncGetProtoByNumber");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSAAsyncGetProtoByNumber)>(orig_func->second)(hWnd, wMsg, number, buf, buflen);
+    return gems::impl::IATPatched(hWnd, wMsg, number, buf, buflen);
 }
 
 [[= gems::IATPatch]] ::HANDLE WINAPI
 WSAAsyncGetHostByName(::HWND hWnd, ::u_int wMsg, const char *name, char *buf, int buflen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSAAsyncGetHostByName");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSAAsyncGetHostByName)>(orig_func->second)(hWnd, wMsg, name, buf, buflen);
+    return gems::impl::IATPatched(hWnd, wMsg, name, buf, buflen);
 }
 
 [[= gems::IATPatch]] ::HANDLE WINAPI
 WSAAsyncGetHostByAddr(::HWND hWnd, ::u_int wMsg, const char *addr, int len, int type, char *buf, int buflen)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSAAsyncGetHostByAddr");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSAAsyncGetHostByAddr)>(
-        orig_func->second)(hWnd, wMsg, addr, len, type, buf, buflen);
+    return gems::impl::IATPatched(hWnd, wMsg, addr, len, type, buf, buflen);
 }
 
 [[= gems::IATPatch]] int WINAPI WSACancelAsyncRequest(::HANDLE hAsyncTaskHandle)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSACancelAsyncRequest");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSACancelAsyncRequest)>(orig_func->second)(hAsyncTaskHandle);
+    return gems::impl::IATPatched(hAsyncTaskHandle);
 }
 
 [[= gems::IATPatch]] int WINAPI WSAAsyncSelect(::SOCKET s, ::HWND hWnd, ::u_int wMsg, long lEvent)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSAAsyncSelect");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSAAsyncSelect)>(orig_func->second)(s, hWnd, wMsg, lEvent);
+    return gems::impl::IATPatched(s, hWnd, wMsg, lEvent);
 }
 
 [[= gems::IATPatch]] int WINAPI WSARecvEx(::SOCKET s, char *buf, int len, int *flags)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WSARecvEx");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WSARecvEx)>(orig_func->second)(s, buf, len, flags);
+    return gems::impl::IATPatched(s, buf, len, flags);
 }
 
 [[= gems::IATPatch]] ::BOOL WINAPI TransmitFile(
@@ -1112,18 +624,7 @@ WSAAsyncGetHostByAddr(::HWND hWnd, ::u_int wMsg, const char *addr, int len, int 
     ::LPTRANSMIT_FILE_BUFFERS lpTransmitBuffers,
     ::DWORD dwReserved)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("TransmitFile");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&TransmitFile)>(orig_func->second)(
+    return gems::impl::IATPatched(
         hSocket, hFile, nNumberOfBytesToWrite, nNumberOfBytesPerSend, lpOverlapped, lpTransmitBuffers, dwReserved);
 }
 
@@ -1137,18 +638,7 @@ WSAAsyncGetHostByAddr(::HWND hWnd, ::u_int wMsg, const char *addr, int len, int 
     ::LPDWORD lpdwBytesReceived,
     ::LPOVERLAPPED lpOverlapped)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("AcceptEx");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&AcceptEx)>(orig_func->second)(
+    return gems::impl::IATPatched(
         sListenSocket,
         sAcceptSocket,
         lpOutputBuffer,
@@ -1169,18 +659,7 @@ WSAAsyncGetHostByAddr(::HWND hWnd, ::u_int wMsg, const char *addr, int len, int 
     ::sockaddr **RemoteSockaddr,
     ::LPINT RemoteSockaddrLength)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("GetAcceptExSockaddrs");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    reinterpret_cast<decltype(&GetAcceptExSockaddrs)>(orig_func->second)(
+    gems::impl::IATPatched(
         lpOutputBuffer,
         dwReceiveDataLength,
         dwLocalAddressLength,
@@ -1194,19 +673,7 @@ WSAAsyncGetHostByAddr(::HWND hWnd, ::u_int wMsg, const char *addr, int len, int 
 [[= gems::IATPatch]] ::INT WINAPI
 EnumProtocolsA(::LPINT lpiProtocols, ::LPVOID lpProtocolBuffer, ::LPDWORD lpdwBufferLength)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("EnumProtocolsA");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&EnumProtocolsA)>(
-        orig_func->second)(lpiProtocols, lpProtocolBuffer, lpdwBufferLength);
+    return gems::impl::IATPatched(lpiProtocols, lpProtocolBuffer, lpdwBufferLength);
 }
 
 [[= gems::IATPatch]] ::INT WINAPI GetAddressByNameA(
@@ -1221,18 +688,7 @@ EnumProtocolsA(::LPINT lpiProtocols, ::LPVOID lpProtocolBuffer, ::LPDWORD lpdwBu
     ::LPSTR lpAliasBuffer,
     ::LPDWORD lpdwAliasBufferLength)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("GetAddressByNameA");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&GetAddressByNameA)>(orig_func->second)(
+    return gems::impl::IATPatched(
         dwNameSpace,
         lpServiceType,
         lpServiceName,
@@ -1247,34 +703,12 @@ EnumProtocolsA(::LPINT lpiProtocols, ::LPVOID lpProtocolBuffer, ::LPDWORD lpdwBu
 
 [[= gems::IATPatch]] ::INT WINAPI GetTypeByNameA(::LPSTR lpServiceName, ::LPGUID lpServiceType)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("GetTypeByNameA");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&GetTypeByNameA)>(orig_func->second)(lpServiceName, lpServiceType);
+    return gems::impl::IATPatched(lpServiceName, lpServiceType);
 }
 
 [[= gems::IATPatch]] ::INT WINAPI GetNameByTypeA(::LPGUID lpServiceType, ::LPSTR lpServiceName, ::DWORD dwNameLength)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("GetNameByTypeA");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&GetNameByTypeA)>(orig_func->second)(lpServiceType, lpServiceName, dwNameLength);
+    return gems::impl::IATPatched(lpServiceType, lpServiceName, dwNameLength);
 }
 
 [[= gems::IATPatch]] ::INT WINAPI SetServiceA(
@@ -1285,19 +719,7 @@ EnumProtocolsA(::LPINT lpiProtocols, ::LPVOID lpProtocolBuffer, ::LPDWORD lpdwBu
     ::LPSERVICE_ASYNC_INFO lpServiceAsyncInfo,
     ::LPDWORD lpdwStatusFlags)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("SetServiceA");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&SetServiceA)>(
-        orig_func->second)(dwNameSpace, dwOperation, dwFlags, lpServiceInfo, lpServiceAsyncInfo, lpdwStatusFlags);
+    return gems::impl::IATPatched(dwNameSpace, dwOperation, dwFlags, lpServiceInfo, lpServiceAsyncInfo, lpdwStatusFlags);
 }
 
 [[= gems::IATPatch]] ::INT WINAPI GetServiceA(
@@ -1309,37 +731,14 @@ EnumProtocolsA(::LPINT lpiProtocols, ::LPVOID lpProtocolBuffer, ::LPDWORD lpdwBu
     ::LPDWORD lpdwBufferSize,
     ::LPSERVICE_ASYNC_INFO lpServiceAsyncInfo)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("GetServiceA");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&GetServiceA)>(orig_func->second)(
+    return gems::impl::IATPatched(
         dwNameSpace, lpGuid, lpServiceName, dwProperties, lpBuffer, lpdwBufferSize, lpServiceAsyncInfo);
 }
 
 [[= gems::IATPatch]] ::INT WINAPI
 EnumProtocolsW(::LPINT lpiProtocols, ::LPVOID lpProtocolBuffer, ::LPDWORD lpdwBufferLength)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("EnumProtocolsW");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&EnumProtocolsW)>(
-        orig_func->second)(lpiProtocols, lpProtocolBuffer, lpdwBufferLength);
+    return gems::impl::IATPatched(lpiProtocols, lpProtocolBuffer, lpdwBufferLength);
 }
 
 [[= gems::IATPatch]] ::INT WINAPI GetAddressByNameW(
@@ -1354,18 +753,7 @@ EnumProtocolsW(::LPINT lpiProtocols, ::LPVOID lpProtocolBuffer, ::LPDWORD lpdwBu
     ::LPWSTR lpAliasBuffer,
     ::LPDWORD lpdwAliasBufferLength)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("GetAddressByNameW");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&GetAddressByNameW)>(orig_func->second)(
+    return gems::impl::IATPatched(
         dwNameSpace,
         lpServiceType,
         lpServiceName,
@@ -1380,34 +768,12 @@ EnumProtocolsW(::LPINT lpiProtocols, ::LPVOID lpProtocolBuffer, ::LPDWORD lpdwBu
 
 [[= gems::IATPatch]] ::INT WINAPI GetTypeByNameW(::LPWSTR lpServiceName, ::LPGUID lpServiceType)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("GetTypeByNameW");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&GetTypeByNameW)>(orig_func->second)(lpServiceName, lpServiceType);
+    return gems::impl::IATPatched(lpServiceName, lpServiceType);
 }
 
 [[= gems::IATPatch]] ::INT WINAPI GetNameByTypeW(::LPGUID lpServiceType, ::LPWSTR lpServiceName, ::DWORD dwNameLength)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("GetNameByTypeW");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&GetNameByTypeW)>(orig_func->second)(lpServiceType, lpServiceName, dwNameLength);
+    return gems::impl::IATPatched(lpServiceType, lpServiceName, dwNameLength);
 }
 
 [[= gems::IATPatch]] ::INT WINAPI SetServiceW(
@@ -1418,19 +784,7 @@ EnumProtocolsW(::LPINT lpiProtocols, ::LPVOID lpProtocolBuffer, ::LPDWORD lpdwBu
     ::LPSERVICE_ASYNC_INFO lpServiceAsyncInfo,
     ::LPDWORD lpdwStatusFlags)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("SetServiceW");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&SetServiceW)>(
-        orig_func->second)(dwNameSpace, dwOperation, dwFlags, lpServiceInfo, lpServiceAsyncInfo, lpdwStatusFlags);
+    return gems::impl::IATPatched(dwNameSpace, dwOperation, dwFlags, lpServiceInfo, lpServiceAsyncInfo, lpdwStatusFlags);
 }
 
 [[= gems::IATPatch]] ::INT WINAPI GetServiceW(
@@ -1442,35 +796,13 @@ EnumProtocolsW(::LPINT lpiProtocols, ::LPVOID lpProtocolBuffer, ::LPDWORD lpdwBu
     ::LPDWORD lpdwBufferSize,
     ::LPSERVICE_ASYNC_INFO lpServiceAsyncInfo)
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("GetServiceW");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&GetServiceW)>(orig_func->second)(
+    return gems::impl::IATPatched(
         dwNameSpace, lpGuid, lpServiceName, dwProperties, lpBuffer, lpdwBufferSize, lpServiceAsyncInfo);
 }
 
 [[= gems::IATPatch]] int WINAPI WEP()
 {
-    auto orig_func = std::ranges::cend(gems::impl::g_iat_entries);
-
-    {
-        auto lock = std::scoped_lock(gems::impl::g_mutex);
-
-        gems::impl::try_load_iat_hooks();
-
-        orig_func = gems::impl::g_iat_entries.find("WEP");
-        gems::ensure(orig_func != std::ranges::cend(gems::impl::g_iat_entries), "could not find iat entry");
-    }
-
-    return reinterpret_cast<decltype(&WEP)>(orig_func->second)();
+    return gems::impl::IATPatched();
 }
 
 ::BOOL WINAPI DllMain(::HMODULE module, ::DWORD reason, void *)
